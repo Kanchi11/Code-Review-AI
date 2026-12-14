@@ -2,7 +2,7 @@
 # Multi-stage build: dependencies and compilers stay in the build stages; the runtime image has
 # only production node_modules, compiled JS and the static web app, and runs as a non-root user.
 
-FROM node:22-alpine AS deps
+FROM node:26-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
@@ -13,7 +13,7 @@ COPY src ./src
 COPY web ./web
 RUN npm run build && npm prune --omit=dev
 
-FROM node:22-alpine AS runtime
+FROM node:26-alpine AS runtime
 # tini runs as PID 1 and forwards SIGTERM, so `docker stop` triggers the app's graceful shutdown.
 RUN apk add --no-cache tini
 ENV NODE_ENV=production PORT=3002
