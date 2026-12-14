@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearGitHubCache, createReview, getPullRequest, listPrFiles } from "../src/github/client.js";
+import { clearGitHubCache, createReview, getFileContent, getPullRequest, listPrFiles } from "../src/github/client.js";
 import { fakeGitHub } from "./helpers.js";
 
 beforeEach(() => clearGitHubCache());
@@ -38,6 +38,11 @@ describe("GitHub client", () => {
     await Promise.all([listPrFiles(ref), listPrFiles(ref)]);   // concurrent → one request
     await listPrFiles(ref);                                     // later → memory cache
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads raw file content as text even though GitHub labels it JSON", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response("import type { X } from './x';\n", { status: 200, headers: { "content-type": "application/vnd.github.raw+json; charset=utf-8" } })));
+    expect(await getFileContent("a", "b", "src/x.ts", "abc")).toBe("import type { X } from './x';\n");
   });
 
   it("never retries a POST (a retry could post the review twice)", async () => {

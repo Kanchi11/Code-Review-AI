@@ -13,6 +13,7 @@
  */
 import express, { type NextFunction, type Request, type Response } from "express";
 import { createHash, randomUUID } from "node:crypto";
+import { setMaxListeners } from "node:events";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
@@ -144,6 +145,7 @@ export function createApp({ config, createModel, log = rootLog, webDist }: AppDe
 
     // Cancel the LLM work if the browser goes away; keep proxies from timing out idle streams.
     const abort = new AbortController();
+    setMaxListeners(1000, abort.signal);          // shared by every LLM and tool call of the review
     running.add(abort);
     res.on("close", () => { if (!res.writableFinished) abort.abort(new Error("client disconnected")); });
     const heartbeat = setInterval(() => res.write(": ping\n\n"), 15_000);

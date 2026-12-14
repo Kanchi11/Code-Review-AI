@@ -11,6 +11,7 @@
  */
 import "dotenv/config";
 import { execSync } from "node:child_process";
+import { setMaxListeners } from "node:events";
 import { BENCH_DIR, loadDataset, type BenchCase } from "./dataset.js";
 import { argParser, candidateText, createJudgeModel, readJson, slug, writeJson } from "./common.js";
 import { judge, type JudgeMatch, type JudgeStrategy } from "./judge.js";
@@ -20,7 +21,7 @@ import { percentile } from "../lib/stats.js";
 import { createModel, withUsage, type Usage } from "../llm/model.js";
 import { MODES, reviewPipeline, type PipelineResult, type ReviewMode } from "../pipeline/pipeline.js";
 
-export interface ReviewRecord { id: string; url: string; result?: PipelineResult; usage?: Usage; latencyMs?: number; error?: string }
+export interface ReviewRecord { id: string; url: string; result?: PipelineResult; usage?: Usage; latencyMs?: number; error?: string; trail?: string[] }
 export interface JudgementRecord { id: string; judgeModel: string; strategy: JudgeStrategy; candidates: string[]; matches: JudgeMatch[] }
 
 const { flag, opt } = argParser();
@@ -49,20 +50,33 @@ await writeJson(`${dir}/run.json`, { name, mode, config: MODES[mode], reviewer: 
 
 console.error(`▶ ${name}: ${cases.length} PRs · mode ${mode} · reviewer ${reviewerBase.name} · judge ${judgeModel.name} (${strategy})`);
 let done = 0;
+let quotaStop: string | undefined;        // set when the provider's daily quota runs out
+const waitTime = (msg: string) => msg.match(/try again in ((?:\d+h)?(?:\d+m)?)([\d.]+)s/)?.slice(1).reduce((a, b, i) => a + (i ? `${Math.ceil(Number(b))}s` : b), "") ?? "a while";
+const isDailyQuota = (msg: string) => /per day|\(TPD\)|\(RPD\)|daily/i.test(msg) && /429|rate limit/i.test(msg);
 
 await mapWithConcurrency(cases, concurrency, async (c) => {
   const reviewPath = `${dir}/reviews/${c.id}.json`;
   const judgePath = `${dir}/judgements/${c.id}.json`;
 
   let rec = await readJson<ReviewRecord>(reviewPath);
+  if (quotaStop && (!rec || rec.error)) { done++; return; }
   if (!rec || rec.error || flag("rereview")) {
     const model = withUsage(reviewerBase);
     const start = performance.now();
+    const signal = AbortSignal.timeout(Number(process.env.BENCH_PR_TIMEOUT_MS ?? 20 * 60_000));   // raise for slow local models
+    setMaxListeners(1000, signal);                      // one signal is shared by every request of the review
+    const trail: string[] = [];                         // kept for failed reviews, to see what the agent did
+    const onEvent = (e: any) => {
+      if (e.type === "tool_call") trail.push(`${e.name}(${JSON.stringify(e.args).slice(0, 100)})`);
+      else if (e.type === "tool_result" && e.isError) trail.push(`  error: ${e.preview.slice(0, 150)}`);
+      else if (e.type === "status") trail.push(`# ${e.message}`);
+    };
     try {
-      const result = await reviewPipeline({ prUrl: c.url }, { model, mode, signal: AbortSignal.timeout(15 * 60_000) });
+      const result = await reviewPipeline({ prUrl: c.url }, { model, mode, signal, onEvent });
       rec = { id: c.id, url: c.url, result, usage: model.usage, latencyMs: performance.now() - start };
     } catch (e) {
-      rec = { id: c.id, url: c.url, error: (e as Error).message, usage: model.usage };
+      rec = { id: c.id, url: c.url, error: (e as Error).message, usage: model.usage, trail: trail.slice(-40) };
+      if (isDailyQuota(rec.error!)) quotaStop = waitTime(rec.error!);
     }
     await writeJson(reviewPath, rec);
   }
@@ -76,6 +90,7 @@ await mapWithConcurrency(cases, concurrency, async (c) => {
       await writeJson(judgePath, jr);
     } catch (e) {
       console.error(`  ✗ judge failed on ${c.id}: ${(e as Error).message}`);
+      if (isDailyQuota((e as Error).message)) quotaStop = waitTime((e as Error).message);
     }
   }
 
@@ -119,5 +134,6 @@ const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
 console.log(`\n${name} — ${summary.completed}/${summary.cases} PRs scored (core profile)`);
 console.log(`precision ${pct(s.precision)} · recall ${pct(s.recall)} · F1 ${pct(s.f1)} [95% CI ${pct(s.f1CI[0])}–${pct(s.f1CI[1])}] · F2 ${pct(s.f2)}`);
 console.log(`strict 1:1 F1 ${pct(summary.scores.core1to1.f1)} · ${summary.cost.tokensPerPr.toFixed(0)} tokens/PR · p50 ${summary.cost.latencyP50s.toFixed(0)}s · p95 ${summary.cost.latencyP95s.toFixed(0)}s`);
-if (summary.failed) console.log(`${summary.failed} reviews failed; run the same command again to retry them.`);
+if (quotaStop) console.log(`\n⏸  Stopped early: the LLM provider's daily quota is used up. It resets in about ${quotaStop}; run the same command then to continue where it stopped.`);
+else if (summary.failed) console.log(`${summary.failed} reviews failed; run the same command again to retry them.`);
 console.log(`\nSaved to bench/results/${name}/. Run \`npm run bench:report\` to update bench/RESULTS.md.`);

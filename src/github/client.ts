@@ -63,8 +63,10 @@ async function request<T>(path: string, init: RequestInit & { accept?: string; s
     }
     metrics.githubRequests.inc({ status: String(res.status) });
     if (res.ok) {
+      // Raw file content is served as "application/vnd.github.raw+json" but is plain text.
+      const raw = (init.accept ?? "").includes(".raw");
       const type = res.headers.get("content-type") ?? "";
-      return (type.includes("json") ? await res.json() : await res.text()) as T;
+      return (!raw && type.includes("json") ? await res.json() : await res.text()) as T;
     }
     const body = (await res.text()).slice(0, 300);
     const rateLimited = res.status === 429 || (res.status === 403 && res.headers.get("x-ratelimit-remaining") === "0");

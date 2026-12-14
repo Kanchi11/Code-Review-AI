@@ -13,6 +13,7 @@
 import { z } from "zod";
 import { mapWithConcurrency } from "../lib/semaphore.js";
 import type { ChatModel, Tool } from "../llm/model.js";
+import { invalidToolName } from "../agent/agent.js";
 
 export interface JudgeMatch { golden: number; candidate: number; confidence: number; reasoning?: string }
 export type JudgeStrategy = "batched" | "pairwise";
@@ -49,18 +50,24 @@ export async function judgeBatched(model: ChatModel, golden: string[], candidate
     const chunk = candidates.slice(start, start + CHUNK);
     const user = `## Golden comments\n${golden.map((g, i) => `G${i}: ${g}`).join("\n\n")}\n\n## Candidate issues\n${chunk.map((c, i) => `C${i}: ${c}`).join("\n\n")}`;
     let parsed: z.infer<typeof MatchesSchema> | undefined;
-    for (let attempt = 0; attempt < 2 && !parsed; attempt++) {
-      const { message } = await model.complete(
-        [{ role: "system", content: BATCH_SYSTEM }, { role: "user", content: user }],
-        [SUBMIT], { type: "function", function: { name: "submit_matches" } }, { signal, temperature: 0 },
-      );
+    for (let attempt = 0; attempt < 3 && !parsed; attempt++) {
+      let message;
+      try {
+        ({ message } = await model.complete(
+          [{ role: "system", content: BATCH_SYSTEM }, { role: "user", content: user }],
+          [SUBMIT], { type: "function", function: { name: "submit_matches" } }, { signal, temperature: 0 },
+        ));
+      } catch (e) {
+        if (invalidToolName(e) === undefined) throw e;   // model called a tool it wasn't given: retry
+        continue;
+      }
       const call = message.tool_calls?.find((c) => c.type === "function");
       try {
         const r = MatchesSchema.safeParse(JSON.parse(call && call.type === "function" ? call.function.arguments : "{}"));
         if (r.success) parsed = r.data;
       } catch { /* retry */ }
     }
-    if (!parsed) throw new Error("judge returned invalid output twice");
+    if (!parsed) throw new Error("judge returned invalid output three times");
     for (const m of parsed.matches) {
       if (m.golden < golden.length && m.candidate < chunk.length) out.push({ ...m, candidate: m.candidate + start });
     }
