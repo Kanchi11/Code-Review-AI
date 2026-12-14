@@ -1,0 +1,55 @@
+name: CodeReview AI
+description: AI code review for pull requests. An LLM agent reads the diff through an MCP tool server and posts inline review comments.
+author: Kanchi11
+branding: { icon: eye, color: purple }
+
+inputs:
+  groq-api-key:
+    description: Groq API key (default provider)
+    required: false
+  llm-api-key:
+    description: API key for another OpenAI-compatible provider
+    required: false
+  llm-base-url:
+    description: Base URL of the OpenAI-compatible provider
+    required: false
+  llm-model:
+    description: Model name
+    required: false
+  focus:
+    description: Comma-separated focus areas (security,correctness,performance,maintainability,testing)
+    required: false
+    default: security,correctness,performance,maintainability,testing
+  mode:
+    description: Review depth (fast, standard, thorough)
+    required: false
+    default: standard
+  fail-on-critical:
+    description: Fail the check when a critical issue is found
+    required: false
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with: { node-version: 22 }
+    - name: Install CodeReview AI
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: npm ci --no-audit --no-fund && npm run build:server
+    - name: Review pull request
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ github.token }}
+        GROQ_API_KEY: ${{ inputs.groq-api-key }}
+        LLM_API_KEY: ${{ inputs.llm-api-key }}
+        LLM_BASE_URL: ${{ inputs.llm-base-url }}
+        LLM_MODEL: ${{ inputs.llm-model }}
+        PR_URL: ${{ github.event.pull_request.html_url }}
+      run: |
+        if [ -z "$GROQ_API_KEY$LLM_API_KEY" ]; then echo "::warning::No LLM API key provided, skipping review"; exit 0; fi
+        [ -z "$LLM_API_KEY" ] && unset LLM_API_KEY; [ -z "$LLM_BASE_URL" ] && unset LLM_BASE_URL; [ -z "$LLM_MODEL" ] && unset LLM_MODEL
+        FLAGS="--post --mode ${{ inputs.mode }} --focus ${{ inputs.focus }}"
+        [ "${{ inputs.fail-on-critical }}" = "true" ] && FLAGS="$FLAGS --fail-on-critical"
+        node "${{ github.action_path }}/dist/cli.js" "$PR_URL" $FLAGS >> "$GITHUB_STEP_SUMMARY"

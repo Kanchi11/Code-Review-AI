@@ -1,0 +1,29 @@
+# Service-level alerts. Thresholds are starting points; tune them to real traffic.
+groups:
+  - name: codereview-ai
+    rules:
+      - alert: ReviewErrorRateHigh
+        expr: |
+          sum(rate(codereview_reviews_total{outcome="error"}[10m]))
+            / clamp_min(sum(rate(codereview_reviews_total{outcome=~"ok|error"}[10m])), 1e-9) > 0.10
+        for: 10m
+        labels: { severity: page }
+        annotations:
+          summary: More than 10% of reviews are failing
+          description: Check LLM provider status and GitHub rate limits (codereview_github_requests_total by status).
+      - alert: ReviewLatencyP95High
+        expr: histogram_quantile(0.95, sum by (le) (rate(codereview_review_duration_seconds_bucket[15m]))) > 120
+        for: 15m
+        labels: { severity: ticket }
+        annotations:
+          summary: p95 review latency above 2 minutes
+      - alert: ReviewsRejectedBusy
+        expr: sum(increase(codereview_reviews_total{outcome="rejected_busy"}[15m])) > 5
+        labels: { severity: ticket }
+        annotations:
+          summary: Reviews rejected because all slots and the queue were full; raise MAX_CONCURRENT_REVIEWS or add instances
+      - alert: GitHubRateLimited
+        expr: sum(increase(codereview_github_requests_total{status=~"403|429"}[15m])) > 10
+        labels: { severity: ticket }
+        annotations:
+          summary: GitHub is rate limiting the service; set or rotate GITHUB_TOKEN

@@ -1,46 +1,65 @@
 {
   "name": "codereview-ai",
-  "private": true,
-  "version": "1.0.0",
+  "version": "3.0.0",
+  "description": "AI code-review agent with its own MCP server: reviews GitHub pull requests or pasted code, streams its reasoning, and posts inline comments.",
   "type": "module",
+  "license": "MIT",
+  "bin": {
+    "codereview-ai": "dist/cli.js",
+    "codereview-mcp": "dist/mcp/stdio.js"
+  },
   "scripts": {
-    "dev": "vite",
-    "build": "tsc && vite build",
-    "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0",
-    "preview": "vite preview",
-    "server": "tsx server.ts",
-    "server:dev": "tsx watch server.ts"
+    "dev": "concurrently -n api,web -c blue,magenta \"tsx watch src/server/index.ts\" \"vite --config web/vite.config.ts\"",
+    "build": "tsc -p tsconfig.json && vite build --config web/vite.config.ts",
+    "start": "node dist/server/index.js",
+    "mcp": "tsx src/mcp/stdio.ts",
+    "review": "tsx src/cli.ts",
+    "test": "LOG_LEVEL=silent vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit",
+    "build:server": "tsc -p tsconfig.json",
+    "bench": "tsx src/bench/run.ts",
+    "bench:calibrate": "tsx src/bench/calibrate.ts",
+    "bench:report": "tsx src/bench/report.ts"
+  },
+  "engines": {
+    "node": ">=22"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.57.0",
-    "axios": "^1.11.0",
-    "cors": "^2.8.5",
-    "dotenv": "^17.2.0",
-    "express": "^4.21.2",
-    "lucide-react": "^0.532.0",
-    "openai": "^5.10.2",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0",
-    "react-icons": "^4.12.0"
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "dotenv": "^18.0.10",
+    "express": "^5.3.0",
+    "openai": "^7.74.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/cors": "^2.8.19",
-    "@types/express": "^4.17.23",
-    "@types/react": "^18.2.43",
-    "@types/react-dom": "^18.2.17",
-    "@typescript-eslint/eslint-plugin": "^6.14.0",
-    "@typescript-eslint/parser": "^6.14.0",
-    "@vitejs/plugin-react": "^4.2.1",
-    "autoprefixer": "^10.4.21",
-    "concurrently": "^9.2.0",
-    "eslint": "^8.55.0",
-    "eslint-plugin-react-hooks": "^4.6.0",
-    "eslint-plugin-react-refresh": "^0.4.5",
-    "nodemon": "^3.1.10",
-    "postcss": "^8.5.6",
-    "tailwindcss": "^3.4.17",
-    "tsx": "^4.20.3",
-    "typescript": "^5.2.2",
-    "vite": "^5.0.8"
-  }
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "autoprefixer": "^10.7.1",
+    "concurrently": "^10.1.0",
+    "postcss": "^8.5.35",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwindcss": "^3.4.19",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.3",
+    "vitest": "^5.1.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Kanchi11/Code-Review-AI"
+  },
+  "keywords": [
+    "code-review",
+    "ai-agent",
+    "mcp",
+    "model-context-protocol",
+    "llm",
+    "github",
+    "pull-request",
+    "groq"
+  ]
 }

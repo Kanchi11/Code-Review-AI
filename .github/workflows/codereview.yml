@@ -1,0 +1,17 @@
+# Reviews every pull request in this repository with CodeReview AI itself.
+# Add a GROQ_API_KEY secret in Settings → Secrets and variables → Actions.
+name: CodeReview AI
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./
+        with:
+          groq-api-key: ${{ secrets.GROQ_API_KEY }}

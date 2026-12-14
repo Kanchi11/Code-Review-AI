@@ -1,0 +1,21 @@
+# docker compose up --build                          → app on http://localhost:3002
+# docker compose --profile observability up --build  → plus Prometheus on http://localhost:9090
+services:
+  app:
+    build: .
+    image: codereview-ai:local
+    env_file: .env
+    environment:
+      LOG_LEVEL: info
+    ports: ["3002:3002"]
+    restart: unless-stopped
+    stop_grace_period: 30s          # must exceed SHUTDOWN_GRACE_MS (25s) so running reviews can finish
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    profiles: [observability]
+    volumes:
+      - ./ops/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./ops/alerts.yml:/etc/prometheus/alerts.yml:ro
+    ports: ["9090:9090"]
+    depends_on: [app]

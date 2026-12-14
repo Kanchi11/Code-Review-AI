@@ -1,0 +1,18 @@
+# Render blueprint: builds the same Docker image CI tests. Set GROQ_API_KEY (and optionally
+# GITHUB_TOKEN) in the Render dashboard. Render sends SIGTERM on deploys; the app drains.
+services:
+  - type: web
+    name: codereview-ai
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/ready
+    envVars:
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GITHUB_TOKEN
+        sync: false
+      - key: REVIEW_MODE
+        value: standard
+      - key: RATE_LIMIT_PER_HOUR
+        value: "20"

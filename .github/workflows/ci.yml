@@ -1,0 +1,52 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: "${{ matrix.node }}", cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  docker:
+    name: Docker build + smoke test
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: codereview-ai:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Smoke test the container
+        run: |
+          docker run -d --name app -p 3002:3002 -e GROQ_API_KEY=dummy codereview-ai:ci
+          for i in $(seq 1 30); do curl -fsS localhost:3002/api/health && break; sleep 1; done
+          curl -fsS localhost:3002/api/ready
+          curl -fsS localhost:3002/metrics | grep -q codereview_
+          curl -fsS localhost:3002/ | grep -q 'id="root"'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST -H 'content-type: application/json' -d '{}' localhost:3002/api/review)" = "400"
+          docker stop -t 30 app
+          test "$(docker inspect -f '{{.State.ExitCode}}' app)" = "0"   # graceful shutdown on SIGTERM
+          docker logs app | tail -5
